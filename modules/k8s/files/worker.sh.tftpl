@@ -1,0 +1,13 @@
+#!/bin/bash
+# kubeadm join – ponawiane aż master będzie gotowy (max ~45 min). Log: /var/log/cloud-init-output.log
+set -uxo pipefail
+
+for i in $(seq 90); do
+  kubeadm join ${master_ip}:6443 \
+    --token ${token} \
+    --discovery-token-unsafe-skip-ca-verification \
+    --cri-socket unix:///var/run/crio/crio.sock && exit 0
+  kubeadm reset -f
+  sleep 30
+done
+exit 1

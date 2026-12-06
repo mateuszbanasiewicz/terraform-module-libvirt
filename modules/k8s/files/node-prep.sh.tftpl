@@ -1,0 +1,42 @@
+#!/bin/bash
+# Przygotowanie węzła Kubernetes na RHEL (wspólne dla mastera i workerów). Log: /var/log/cloud-init-output.log
+set -euxo pipefail
+export HOME=/root
+
+swapoff -a
+sed -ri '/\sswap\s/s/^#?/#/' /etc/fstab
+
+# lab: SELinux permissive i bez firewalld (Cilium sam zarządza regułami)
+setenforce 0 || true
+sed -i 's/^SELINUX=enforcing/SELINUX=permissive/' /etc/selinux/config
+systemctl disable --now firewalld 2>/dev/null || true
+
+cat >/etc/modules-load.d/k8s.conf <<EOT
+overlay
+br_netfilter
+EOT
+modprobe overlay
+modprobe br_netfilter
+
+cat >/etc/sysctl.d/99-k8s.conf <<EOT
+net.bridge.bridge-nf-call-iptables = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward = 1
+EOT
+sysctl --system >/dev/null
+
+# NetworkManager nie może ruszać interfejsów Cilium
+cat >/etc/NetworkManager/conf.d/99-cilium.conf <<EOT
+[keyfile]
+unmanaged-devices=interface-name:cilium_*;interface-name:lxc*
+EOT
+systemctl reload NetworkManager
+
+for i in 1 2 3 4 5; do
+  dnf install -y cri-o${crio_pkg} kubelet${k8s_pkg} kubeadm${k8s_pkg} kubectl${k8s_pkg} iptables-nft conntrack-tools tar && break
+  sleep 30
+done
+rpm -q cri-o kubelet kubeadm kubectl
+
+systemctl enable --now crio
+systemctl enable kubelet

@@ -1,0 +1,35 @@
+#!/bin/bash
+# kubeadm init + Gateway API CRD + Cilium. Log: /var/log/cloud-init-output.log
+set -euxo pipefail
+export KUBECONFIG=/etc/kubernetes/admin.conf
+export HOME=/root # cloud-init uruchamia runcmd bez $HOME, a cilium CLI (helm) go wymaga
+
+if [ ! -f /etc/kubernetes/admin.conf ]; then
+  kubeadm init --config /etc/kubernetes/lab/kubeadm-config.yaml
+fi
+mkdir -p /root/.kube
+cp /etc/kubernetes/admin.conf /root/.kube/config
+
+# CRD Gateway API muszą istnieć PRZED startem Cilium – inaczej operator nie włączy kontrolera Gateway
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/${gateway_api_version}/standard-install.yaml
+
+curl -fsSL https://github.com/cilium/cilium-cli/releases/download/${cilium_cli_version}/cilium-linux-amd64.tar.gz | tar xz -C /usr/local/bin
+cilium install --version ${cilium_version} \
+  --set kubeProxyReplacement=true \
+  --set k8sServiceHost=${master_ip} \
+  --set k8sServicePort=6443 \
+  --set ipam.mode=kubernetes \
+  --set gatewayAPI.enabled=true \
+  --set l2announcements.enabled=true \
+  --set externalIPs.enabled=true \
+  --set operator.replicas=1 \
+  --set k8sClientRateLimit.qps=20 \
+  --set k8sClientRateLimit.burst=40
+cilium status --wait --wait-duration 15m
+
+until kubectl get crd ciliumloadbalancerippools.cilium.io ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1; do sleep 5; done
+kubectl apply -f /etc/kubernetes/lab/cilium-lb.yaml
+until kubectl get gatewayclass cilium >/dev/null 2>&1; do sleep 5; done
+kubectl apply -f /etc/kubernetes/lab/gateway.yaml
+
+touch /etc/kubernetes/lab/done

@@ -1,3 +1,10 @@
-.terraform*
-example/.terraform*
-terraform*
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+providers.tf
+kubeconfig
+.openshift/
+*.iso
