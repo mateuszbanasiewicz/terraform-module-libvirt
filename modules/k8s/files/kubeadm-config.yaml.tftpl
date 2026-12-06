@@ -1,0 +1,37 @@
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+bootstrapTokens:
+  - token: "${token}"
+    ttl: "0s"
+    usages: [signing, authentication]
+    groups: ["system:bootstrappers:kubeadm:default-node-token"]
+localAPIEndpoint:
+  advertiseAddress: ${ip}
+  bindPort: 6443
+nodeRegistration:
+  criSocket: unix:///var/run/crio/crio.sock
+%{ if untaint ~}
+  taints: []
+%{ endif ~}
+# kube-proxy zastępuje Cilium (kubeProxyReplacement=true)
+skipPhases:
+  - addon/kube-proxy
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+%{ if k8s_version != null ~}
+kubernetesVersion: v${k8s_version}
+%{ endif ~}
+controlPlaneEndpoint: "${api_fqdn}:6443"
+apiServer:
+  certSANs:
+    - ${api_fqdn}
+    - ${fqdn}
+    - ${ip}
+networking:
+  podSubnet: ${pod_cidr}
+  serviceSubnet: ${service_cidr}
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd

@@ -17,7 +17,7 @@
   <!-- Dodaj nową <cpu> przed <devices> -->
   <xsl:template match="devices">
     <cpu mode="custom" match="exact" check="partial">
-      <model fallback="allow">Broadwell-noTSX-IBRS</model>
+      <model fallback="allow">${model}</model>
     </cpu>
     <xsl:copy>
       <xsl:apply-templates select="@*|node()" />
