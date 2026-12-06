@@ -30,11 +30,7 @@ resource "libvirt_network" "network" {
   dns {
     enabled = true
     forwarders {
-      address = "8.8.8.8"
-    }
-    hosts {
-      hostname = format("xeon.%s.%s", var.project_id, var.domain)
-      ip = "192.168.1.58"
+      address = "192.168.1.58"
     }
   }
   dhcp {
@@ -75,7 +71,15 @@ resource "libvirt_volume" "volume" {
   pool       = libvirt_pool.pool.name
   source     = try(var.base_image != null ? format("/var/lib/libvirt/templates/%s", var.base_image) : format("/var/lib/libvirt/templates/%s", each.value.base_image), null)
   format     = "qcow2"
-  size       = try(var.base_image != null ? null : (lookup(each.value, "base_image", null) != null ? null : 53687091200), 53687091200)
+  size       = try(var.base_image != null ? null : (lookup(each.value, "base_image", null) != null ? null : 128849018880), 128849018880)
+}
+
+resource "libvirt_volume" "additional_volume" {
+  for_each   = { for k, v in var.vms : k => v if length(try(v.additional_disk, [])) > 0 }
+  name       = format("tf--%s_%s-%s.gcow2", var.project_id, each.key, each.value.additional_disk.name)
+  pool       = libvirt_pool.pool.name
+  format     = "qcow2"
+  size       = 128849018880
 }
 
 resource "libvirt_domain" "domain_master" {
@@ -89,7 +93,7 @@ resource "libvirt_domain" "domain_master" {
   emulator  = "/usr/libexec/qemu-kvm"
 
   boot_device {
-    dev = ["hd", "network"]
+    dev = ["hd"]
   }
 
   cloudinit = each.value.cloud_init ? libvirt_cloudinit_disk.cloudinit_disk[each.key].id : null
@@ -115,6 +119,15 @@ resource "libvirt_domain" "domain_master" {
     scsi      = "true"
     wwn       = "05${substr(sha256(format("%s.%s.%s", each.key, var.project_id, var.domain)), 1, 14)}"
   }
+
+  dynamic "disk" {
+    for_each = contains(keys(libvirt_volume.additional_volume), each.key) ? [libvirt_volume.additional_volume[each.key]] : []
+    content {
+      volume_id = disk.value.id
+      scsi      = true
+      wwn       = "15${substr(sha256(format("%s.%s.%s", each.key, var.project_id, var.domain)), 1, 14)}"
+  }
+}
 
   console {
     type        = "pty"
